@@ -19,7 +19,7 @@
 
         <div class="my-4">
           <p class="text-muted mb-1">Cher invité</p>
-          <h3>{{ guest.civility }} {{ guest.full_name }}</h3>
+          <h3>{{ guest.display_name }}</h3>
 
           {% if guest.table_name %}
             <p class="mt-2">

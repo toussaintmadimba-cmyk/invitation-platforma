@@ -93,6 +93,19 @@ class Guest(db.Model):
     # relations
     invitation = db.relationship("Invitation", backref="guest", uselist=False)
 
+    CIVILITY_LABELS = {
+        "MR": "Monsieur",
+        "MME": "Madame",
+        "MLLE": "Mademoiselle",
+        "COUPLE": "Monsieur & Madame",
+    }
+
+    @property
+    def display_name(self) -> str:
+        """Nom tel qu'il apparaît sur l'invitation : « Madame Benita Ngete »."""
+        prefix = self.CIVILITY_LABELS.get((self.civility or "").upper(), "")
+        return f"{prefix} {self.full_name or ''}".strip()
+
 class Invitation(db.Model):
     __table_args__ = (db.UniqueConstraint("guest_id", name="uq_invitation_guest"),)
     id = db.Column(db.Integer, primary_key=True)

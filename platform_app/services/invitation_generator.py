@@ -56,7 +56,7 @@ def generate_all_invitations_for_event(
             old_pdf, old_qr = invitation.pdf_path, invitation.qr_path
             code = invitation.invitation_code
             variables = {
-                "guest_label": f"{guest.civility or ''} {guest.full_name}".strip(),
+                "guest_label": guest.display_name,
                 "table_label": f"Table {guest.table_name}" if guest.table_name else "",
             }
             # Release the read transaction before rendering/network I/O.

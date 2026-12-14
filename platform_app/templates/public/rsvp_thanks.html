@@ -9,7 +9,7 @@
 
         <div class="display-5 mb-3">Merci</div>
 
-        <h4>{{ guest.civility }} {{ guest.full_name }}</h4>
+        <h4>{{ guest.display_name }}</h4>
 
         {% if rsvp and rsvp.status == "yes" %}
           <div class="alert alert-success mt-4">
