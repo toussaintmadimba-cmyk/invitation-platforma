@@ -1,0 +1,63 @@
+{# Champs communs aux formulaires d'ajout et de modification d'un invité.
+   `guest` est facultatif : absent pour un ajout, renseigné pour une modification. #}
+{% set civility = guest.civility if guest else "MME" %}
+{% set guest_type = guest.guest_type if guest else "single" %}
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+<div class="mb-3">
+  <label class="form-label">Civilité</label>
+  <select class="form-select" name="civility" required>
+    {% for code, label in [("MR", "Monsieur"), ("MME", "Madame"), ("MLLE", "Mademoiselle"), ("COUPLE", "Monsieur & Madame")] %}
+      <option value="{{ code }}" {% if code == civility %}selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
+</div>
+
+<div class="mb-3">
+  <label class="form-label">Nom complet</label>
+  <input class="form-control" name="full_name" required maxlength="255"
+         value="{{ guest.full_name if guest else '' }}">
+</div>
+
+<div class="row g-2">
+  <div class="col-md-6">
+    <label class="form-label">Type</label>
+    <select class="form-select" name="guest_type" required>
+      {% for code, label in [("single", "Personne seule"), ("couple", "Couple"), ("family", "Famille")] %}
+        <option value="{{ code }}" {% if code == guest_type %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </div>
+
+  <div class="col-md-6">
+    <label class="form-label">Taille du groupe</label>
+    <input class="form-control" type="number" min="1" max="100" step="1" name="party_size"
+           placeholder="1 seule, 2 couple, 3 famille"
+           value="{{ guest.party_size if guest else '' }}">
+  </div>
+</div>
+
+<div class="row g-2 mt-1">
+  <div class="col-md-6">
+    <label class="form-label">Table</label>
+    <input class="form-control" name="table_name" maxlength="100"
+           value="{{ guest.table_name or '' if guest else '' }}">
+  </div>
+
+  <div class="col-md-6">
+    <label class="form-label">Téléphone</label>
+    <input class="form-control" name="phone" maxlength="50"
+           value="{{ guest.phone or '' if guest else '' }}">
+  </div>
+</div>
+
+<div class="mt-2">
+  <label class="form-label">Email</label>
+  <input class="form-control" type="email" name="email" maxlength="255"
+         value="{{ guest.email or '' if guest else '' }}">
+</div>
+
+<div class="mt-2">
+  <label class="form-label">Notes internes</label>
+  <textarea class="form-control" name="notes" rows="3">{{ guest.notes or '' if guest else '' }}</textarea>
+</div>

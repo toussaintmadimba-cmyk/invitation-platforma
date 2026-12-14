@@ -50,60 +50,7 @@
         <h5 class="mb-3">Ajouter un invité</h5>
 
         <form method="post" action="{{ url_for('client.guests_create', event_id=event.id) }}">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-
-          <div class="mb-3">
-            <label class="form-label">Civilité</label>
-            <select class="form-select" name="civility" required>
-              <option value="MR">MR</option>
-              <option value="MME" selected>MME</option>
-              <option value="MLLE">MLLE</option>
-              <option value="COUPLE">COUPLE</option>
-            </select>
-          </div>
-
-          <div class="mb-3">
-            <label class="form-label">Nom complet</label>
-            <input class="form-control" name="full_name" required>
-          </div>
-
-          <div class="row g-2">
-            <div class="col-md-6">
-              <label class="form-label">Type</label>
-              <select class="form-select" name="guest_type" required>
-                <option value="single">Single</option>
-                <option value="couple">Couple</option>
-                <option value="family">Famille</option>
-              </select>
-            </div>
-
-            <div class="col-md-6">
-              <label class="form-label">Taille du groupe</label>
-              <input class="form-control" type="number" min="1" max="100" step="1" name="party_size" placeholder="1 seule, 2 couple, 3 famille">
-            </div>
-          </div>
-
-          <div class="row g-2 mt-1">
-            <div class="col-md-6">
-              <label class="form-label">Table</label>
-              <input class="form-control" name="table_name">
-            </div>
-
-            <div class="col-md-6">
-              <label class="form-label">Téléphone</label>
-              <input class="form-control" name="phone">
-            </div>
-          </div>
-
-          <div class="mt-2">
-            <label class="form-label">Email</label>
-            <input class="form-control" type="email" name="email">
-          </div>
-
-          <div class="mt-2">
-            <label class="form-label">Notes internes</label>
-            <textarea class="form-control" name="notes" rows="3"></textarea>
-          </div>
+          {% with guest=None %}{% include "client/_guest_form_fields.html" %}{% endwith %}
 
           <button class="btn btn-dark w-100 mt-3">Ajouter</button>
         </form>
@@ -155,12 +102,16 @@
                   <td>{{ g.party_size }}</td>
                   <td>{{ g.table_name or "-" }}</td>
                   <td class="text-end">
-                    <form method="post"
-                          action="{{ url_for('client.guests_delete', guest_id=g.id) }}"
-                          onsubmit="return confirm('Supprimer cet invité et son invitation ?');">
-                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                      <button class="btn btn-sm btn-outline-danger">Supprimer</button>
-                    </form>
+                    <div class="d-inline-flex gap-1">
+                      <a class="btn btn-sm btn-outline-dark"
+                         href="{{ url_for('client.guests_edit_get', guest_id=g.id) }}">Modifier</a>
+                      <form method="post"
+                            action="{{ url_for('client.guests_delete', guest_id=g.id) }}"
+                            onsubmit="return confirm('Supprimer cet invité et son invitation ?');">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button class="btn btn-sm btn-outline-danger">Supprimer</button>
+                      </form>
+                    </div>
                   </td>
                 </tr>
               {% else %}

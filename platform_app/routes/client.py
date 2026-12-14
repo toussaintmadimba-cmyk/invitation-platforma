@@ -20,7 +20,7 @@ def _require_client():
 
 
 def _get_client_event_or_404(event_id: int) -> Event:
-    event = Event.query.get_or_404(event_id)
+    event = db.get_or_404(Event, event_id)
     if event.user_id != current_user.id:
         abort(403)
     return event
@@ -277,6 +277,62 @@ def guests_list(event_id: int):
         total_people=sum(g.party_size for g in guests),
     )
 
+def _read_guest_form():
+    """Lit et valide le formulaire invité (ajout ou modification).
+
+    Retourne (champs, None) si tout est valide, sinon (None, message d'erreur).
+    Les mêmes règles s'appliquent aux deux formulaires : un invité modifié ne
+    peut pas contourner les contrôles de l'ajout.
+    """
+    full_name = (request.form.get("full_name") or "").strip()
+
+    civility = (request.form.get("civility") or "").strip().upper()
+    if civility not in Guest.CIVILITY_LABELS:
+        civility = "MME"
+
+    guest_type = (request.form.get("guest_type") or "").strip().lower()
+    if guest_type not in ("single", "couple", "family"):
+        return None, "Choisissez un type d’invitation valide."
+
+    if not full_name:
+        return None, "Le nom complet est obligatoire."
+
+    party_size_raw = (request.form.get("party_size") or "").strip()
+    try:
+        party_size = int(party_size_raw) if party_size_raw else {"single": 1, "couple": 2, "family": 3}[guest_type]
+    except ValueError:
+        return None, "Le nombre de personnes doit être un nombre."
+
+    if (not 1 <= party_size <= 100
+            or (guest_type == "single" and party_size != 1)
+            or (guest_type == "couple" and party_size != 2)
+            or (guest_type == "family" and party_size < 2)):
+        return None, "Prévoyez 1 personne seule, 2 pour un couple, ou 2 à 100 pour une famille."
+
+    def optional(name):
+        return (request.form.get(name) or "").strip() or None
+
+    return {
+        "civility": civility,
+        "full_name": full_name,
+        "guest_type": guest_type,
+        "party_size": party_size,
+        "table_name": optional("table_name"),
+        "phone": optional("phone"),
+        "email": optional("email"),
+        "notes": optional("notes"),
+    }, None
+
+
+def _get_client_guest_or_404(guest_id: int) -> Guest:
+    guest = db.session.get(Guest, guest_id)
+    if guest is None:
+        abort(404)
+    if guest.event.user_id != current_user.id:
+        abort(403)
+    return guest
+
+
 @bp.post("/events/<int:event_id>/guests")
 @login_required
 def guests_create(event_id: int):
@@ -284,51 +340,12 @@ def guests_create(event_id: int):
 
     event = _get_client_event_or_404(event_id)
 
-    full_name = (request.form.get("full_name") or "").strip()
-
-    civility = (request.form.get("civility") or "").strip().upper()
-    if civility not in ("MR", "MME", "MLLE", "COUPLE"):
-        civility = "MME"
-
-    guest_type = (request.form.get("guest_type") or "").strip().lower()
-    if guest_type not in ("single", "couple", "family"):
-        flash("Choisissez un type d’invitation valide.", "danger")
+    fields, error = _read_guest_form()
+    if error:
+        flash(error, "danger")
         return redirect(url_for("client.guests_list", event_id=event.id))
 
-    party_size_raw = (request.form.get("party_size") or "").strip()
-    table_name = (request.form.get("table_name") or "").strip()
-    phone = (request.form.get("phone") or "").strip()
-    email = (request.form.get("email") or "").strip()
-    notes = (request.form.get("notes") or "").strip()
-
-    if not full_name:
-        flash("Le nom complet est obligatoire.", "danger")
-        return redirect(url_for("client.guests_list", event_id=event.id))
-
-    try:
-        party_size = int(party_size_raw) if party_size_raw else {"single": 1, "couple": 2, "family": 3}[guest_type]
-    except ValueError:
-        flash("Le nombre de personnes doit être un nombre.", "danger")
-        return redirect(url_for("client.guests_list", event_id=event.id))
-
-    if (not 1 <= party_size <= 100
-            or (guest_type == "single" and party_size != 1)
-            or (guest_type == "couple" and party_size != 2)
-            or (guest_type == "family" and party_size < 2)):
-        flash("Prévoyez 1 personne seule, 2 pour un couple, ou 2 à 100 pour une famille.", "danger")
-        return redirect(url_for("client.guests_list", event_id=event.id))
-
-    guest = Guest(
-        event_id=event.id,
-        civility=civility,
-        full_name=full_name,
-        guest_type=guest_type,
-        party_size=party_size,
-        table_name=table_name or None,
-        phone=phone or None,
-        email=email or None,
-        notes=notes or None,
-    )
+    guest = Guest(event_id=event.id, **fields)
 
     db.session.add(guest)
     db.session.commit()
@@ -337,15 +354,70 @@ def guests_create(event_id: int):
     return redirect(url_for("client.guests_list", event_id=event.id))
 
 
+# Champs imprimés sur le PDF : les modifier rend le fichier existant obsolète.
+PRINTED_GUEST_FIELDS = ("civility", "full_name", "table_name")
+
+
+@bp.get("/guests/<int:guest_id>/edit")
+@login_required
+def guests_edit_get(guest_id: int):
+    _require_client()
+    guest = _get_client_guest_or_404(guest_id)
+    invitation = guest.invitation
+    return render_template(
+        "client/guest_edit.html",
+        guest=guest,
+        event=guest.event,
+        has_files=bool(invitation and invitation.pdf_path),
+    )
+
+
+@bp.post("/guests/<int:guest_id>/edit")
+@login_required
+def guests_edit_post(guest_id: int):
+    _require_client()
+    guest = _get_client_guest_or_404(guest_id)
+
+    fields, error = _read_guest_form()
+    if error:
+        flash(error, "danger")
+        return redirect(url_for("client.guests_edit_get", guest_id=guest.id))
+
+    printed_changed = any(
+        getattr(guest, name) != fields[name] for name in PRINTED_GUEST_FIELDS
+    )
+    for name, value in fields.items():
+        setattr(guest, name, value)
+
+    invitation = guest.invitation
+    stale_pdf = printed_changed and invitation is not None and bool(invitation.pdf_path)
+    if stale_pdf:
+        # Le code d'invitation (donc le QR et les liens RSVP) est conservé.
+        # Vider les chemins fait apparaître l'invitation comme « fichier
+        # manquant » : le bouton « Générer les fichiers manquants » la refera.
+        # L'ancienne révision Cloudinary n'est pas supprimée.
+        invitation.pdf_path = None
+        invitation.qr_path = None
+
+    db.session.commit()
+
+    if stale_pdf:
+        flash(
+            "Invité modifié ✅ Son ancien PDF n'est plus proposé : cliquez sur "
+            "« Générer les fichiers manquants » pour créer la nouvelle version.",
+            "warning",
+        )
+    else:
+        flash("Invité modifié ✅", "success")
+    return redirect(url_for("client.guests_list", event_id=guest.event_id))
+
+
 @bp.post("/guests/<int:guest_id>/delete")
 @login_required
 def guests_delete(guest_id: int):
     _require_client()
 
-    guest = Guest.query.get_or_404(guest_id)
-
-    if guest.event.user_id != current_user.id:
-        abort(403)
+    guest = _get_client_guest_or_404(guest_id)
 
     invitation = Invitation.query.filter_by(guest_id=guest.id).first()
     if invitation:
@@ -426,7 +498,7 @@ def invitations_list(event_id: int):
 def invitation_download_pdf(inv_id: int):
     _require_client()
 
-    invitation = Invitation.query.get_or_404(inv_id)
+    invitation = db.get_or_404(Invitation, inv_id)
 
     if invitation.event.user_id != current_user.id:
         abort(403)
@@ -457,7 +529,7 @@ def invitation_download_pdf(inv_id: int):
 def invitation_download_qr(inv_id: int):
     _require_client()
 
-    invitation = Invitation.query.get_or_404(inv_id)
+    invitation = db.get_or_404(Invitation, inv_id)
 
     if invitation.event.user_id != current_user.id:
         abort(403)
