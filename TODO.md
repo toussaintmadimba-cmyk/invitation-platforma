@@ -45,13 +45,13 @@ GitHub, test final). Une case n'est cochée qu'après vérification réelle.
 
 ## Étape 3 — Mettre en production (à faire ensemble)
 
-> `main` a maintenant **16 commits de retard** sur `codex-dev`. Si Render déploie `main`,
-> la production ne contient aucune de ces corrections.
+> `origin/main` a **8 commits de retard** sur `codex-dev`. Render déploie `main` : la
+> production n'aura ces corrections qu'une fois la pull request fusionnée.
 
-1. [ ] 👤 Me confirmer quelle branche Render déploie (Render → service → Settings →
-   *Branch*).
-2. [ ] 👤 M'autoriser à **pousser** `codex-dev` sur GitHub. J'ouvrirai ensuite une pull
-   request vers `main`, et la CI vérifiera les tests.
+1. [x] 👤 Render déploie `main` : **fusionner dans `main` = mettre en production.**
+2. [x] 🤖 `codex-dev` poussé sur GitHub (14/12). CI GitHub au vert.
+   - [ ] 👤 Créer la pull request `codex-dev` → `main` (texte prêt dans
+     `docs/PR_codex-dev_pilote.md`).
 3. [ ] 👤 **Sauvegarder PostgreSQL** avant la fusion (Render → base → *Backups* ou
    *Export*). Le déploiement applique une migration (nouvelle table `auth_attempt`,
    sans modification des données existantes).
