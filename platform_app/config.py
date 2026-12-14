@@ -31,6 +31,11 @@ class Config:
     )
 
     SQLALCHEMY_TRACK_MODIFICATIONS = False
+    SQLALCHEMY_ENGINE_OPTIONS = {
+        # Vérifie qu'une connexion conservée dans le pool répond encore avant
+        # de la confier à une requête. Utile après une coupure PostgreSQL.
+        "pool_pre_ping": True,
+    }
 
     STORAGE_DIR = os.environ.get(
         "STORAGE_DIR",

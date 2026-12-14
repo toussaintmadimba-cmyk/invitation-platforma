@@ -4,11 +4,11 @@
   "page_size": "A5",
   "pages": [
     {
-      "background": "page_1.png",
+      "background": "page_1_pdf.jpg",
       "elements": []
     },
     {
-      "background": "page_2.png",
+      "background": "page_2_pdf.jpg",
       "elements": [
         {
           "type": "text",
@@ -37,11 +37,11 @@
       ]
     },
     {
-      "background": "page_3.png",
+      "background": "page_3_pdf.jpg",
       "elements": []
     },
     {
-      "background": "page_4.png",
+      "background": "page_4_pdf.jpg",
       "elements": [
         {
           "type": "rsvp_link",

@@ -2,6 +2,72 @@
 
 Audit local du 8 septembre 2026 — référence Git : `bbf0549`, branche `codex-dev`.
 
+## Checklist de finition rapide — mise à jour du 6 octobre 2026
+
+### Objectif de livraison
+
+Terminer d'abord un **MVP pilote exploitable** : un client crée un événement, ajoute ses
+invités, génère et télécharge les invitations, puis reçoit les réponses RSVP. Le scanner
+d'accueil, la facturation et le catalogue avancé restent hors de cette première livraison.
+
+### P0 — Bloquants avant le pilote
+
+- [x] **Stabiliser localement l'accès PostgreSQL** : vérifier les connexions du pool,
+  retenter une fois la lecture de l'utilisateur et retourner une erreur 503 compréhensible
+  au lieu de rediriger faussement vers la connexion.
+  - Validation locale : connexion SQL invalide simulée, reprise et réponse 503 testées.
+- [ ] **Valider la correction PostgreSQL sur Render** en surveillant les journaux après
+  déploiement et en vérifiant que les redirections trompeuses ont disparu.
+- [x] **Corriger l'état de génération dans les deux écrans** (`guests.html` et
+  `invitations.html`) : remplacer « Génération en cours » à la fin, distinguer invités
+  traités, fichiers créés et fichiers déjà présents, et rendre explicite la régénération.
+  - Validation : tester les cas 0 invité, fichiers déjà présents, nouvelle génération,
+    régénération forcée et erreur partielle.
+- [x] **Optimiser les PDF et la progression** : fonds JPEG qualité 90, PDF inférieur à
+  3 Mo, traitement d'une invitation par requête et temps de rendu/upload dans les logs.
+- [ ] **Corriger la zone personnalisable du modèle 001** : le nom et la table ajoutés par
+  le moteur se superposent actuellement à du texte déjà intégré dans le fond de la page 2.
+  - Validation : aucun chevauchement sur les quatre pages avec des noms courts et longs.
+- [ ] **Vérifier les services réels de production** : PostgreSQL, Cloudinary et SMTP avec
+  les variables Render, sans afficher les secrets.
+  - Validation : une invitation fictive est générée puis téléchargée ; un email de test
+    et un vrai lien de récupération sont reçus ; la migration PostgreSQL est à jour.
+- [ ] **Exécuter un parcours complet sur l'application déployée** : inscription/connexion,
+  création et modification d'événement, ajout d'invités, génération, téléchargement,
+  ouverture du QR, réponse RSVP et affichage des compteurs.
+  - Validation : conserver une fiche de résultat avec chaque étape réussie ou l'incident
+    observé.
+- [ ] **Sauvegarder avant la mise en service** : sauvegarde PostgreSQL et vérification des
+  fichiers Cloudinary nécessaires au pilote.
+  - Validation : procédure de restauration documentée et testée sur une copie.
+
+### P1 — À terminer juste après les bloquants
+
+- [ ] Ajouter la modification d'un invité ; actuellement seuls l'ajout et la suppression
+  sont disponibles.
+- [ ] Ajouter une protection contre les tentatives répétées sur la connexion et la
+  récupération de mot de passe.
+- [ ] Ajouter une vérification automatique du parcours de génération côté interface ; les
+  tests actuels couvrent surtout le service Python.
+- [ ] Automatiser les tests à chaque changement avec une intégration continue.
+- [ ] Corriger progressivement les avertissements de dépréciation sur les dates UTC,
+  `Query.get()` et Flask-Migrate.
+
+### Vérification locale actuelle
+
+- [x] 31 tests Python exécutés avec succès le 6 octobre 2026.
+- [x] 12 assertions JavaScript exécutées avec succès : compte à rebours et génération.
+- [x] Dépôt Git propre au début de cette mise à jour.
+- [ ] Tests réels Render/PostgreSQL/Cloudinary/SMTP non exécutés depuis cet environnement.
+
+### Ordre recommandé pour aller vite
+
+1. Corriger PostgreSQL et l'affichage de génération.
+2. Déployer ces corrections sur l'environnement de test.
+3. Vérifier les services réels et le parcours complet.
+4. Sauvegarder, réaliser une répétition avec des données fictives, puis ouvrir le pilote.
+5. Traiter P1 avant une ouverture à plusieurs clients.
+
 ## Conclusion
 
 Le projet est un MVP fonctionnel de préparation d’invitations, avec comptes clients, événements, invités, PDF, QR et réponses RSVP. Il n’est pas encore une application de contrôle des entrées, ni un SaaS commercial prêt à exploiter sans supervision.

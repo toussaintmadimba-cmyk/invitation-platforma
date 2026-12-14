@@ -1,5 +1,6 @@
 import os
 from tempfile import TemporaryDirectory
+from time import perf_counter
 from typing import Any, Dict
 
 from flask import current_app
@@ -25,10 +26,14 @@ def generate_all_invitations_for_event(
     renderer = TemplateRenderer(storage_dir)
     temp_root = os.path.join(storage_dir, "tmp")
     os.makedirs(temp_root, exist_ok=True)
-    files_generated = errors = 0
+    files_generated = files_skipped = errors = 0
 
     for guest_id in guest_ids:
         uploaded = None
+        started_at = perf_counter()
+        render_seconds = 0.0
+        upload_seconds = 0.0
+        stage = "preparation"
         try:
             guest = db.session.get(Guest, guest_id)
             if guest is None:
@@ -45,6 +50,7 @@ def generate_all_invitations_for_event(
                     db.session.rollback()
                     invitation = Invitation.query.filter_by(guest_id=guest_id).one()
             if not force and invitation.pdf_path and invitation.qr_path:
+                files_skipped += 1
                 continue
             invitation_id = invitation.id
             old_pdf, old_qr = invitation.pdf_path, invitation.qr_path
@@ -58,15 +64,22 @@ def generate_all_invitations_for_event(
             with TemporaryDirectory(dir=temp_root) as temp_dir:
                 pdf_path = os.path.join(temp_dir, "invitation.pdf")
                 qr_path = os.path.join(temp_dir, "qr.png")
+                stage = "render"
+                render_started_at = perf_counter()
                 renderer.render_invitation(
                     template_id=event.template.slug, variables=variables,
                     invitation_code=code, base_public_url=base_public_url,
                     pdf_path=pdf_path, qr_path=qr_path,
                 )
+                render_seconds = perf_counter() - render_started_at
+                stage = "upload"
+                upload_started_at = perf_counter()
                 uploaded = upload_invitation_files(
                     pdf_path=pdf_path, qr_path=qr_path,
                     event_id=event_id, guest_id=guest_id,
                 )
+                upload_seconds = perf_counter() - upload_started_at
+                stage = "database"
                 changed = Invitation.query.filter_by(
                     id=invitation_id, pdf_path=old_pdf, qr_path=old_qr,
                 ).update({"pdf_path": uploaded.pdf_url, "qr_path": uploaded.qr_url},
@@ -76,12 +89,32 @@ def generate_all_invitations_for_event(
                 db.session.commit()
                 files_generated += 1
                 uploaded = None
+                current_app.logger.info(
+                    "Invitation generated guest_id=%s render_seconds=%.3f "
+                    "upload_seconds=%.3f total_seconds=%.3f",
+                    guest_id,
+                    render_seconds,
+                    upload_seconds,
+                    perf_counter() - started_at,
+                )
         except Exception:
             db.session.rollback()
             if uploaded is not None:
                 delete_uploaded_invitation_files(uploaded)
             errors += 1
-            current_app.logger.error("Generation failed for guest %s; retry batch.", guest_id)
+            current_app.logger.exception(
+                "Generation failed guest_id=%s stage=%s elapsed_seconds=%.3f; "
+                "retry batch.",
+                guest_id,
+                stage,
+                perf_counter() - started_at,
+            )
 
-    return {"files_generated": files_generated, "errors": errors,
-            "total_guests": total_guests, "next_offset": next_offset}
+    return {
+        "processed_guests": len(guest_ids),
+        "files_generated": files_generated,
+        "files_skipped": files_skipped,
+        "errors": errors,
+        "total_guests": total_guests,
+        "next_offset": next_offset,
+    }

@@ -5,14 +5,15 @@ import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import call, patch
 
 from sqlalchemy import create_engine, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 import test_password_reset_countdown as features
-from platform_app import db
-from platform_app.models import Event, Guest, Invitation, RSVP, Template
+from platform_app import db, login_manager
+from platform_app.models import Event, Guest, Invitation, RSVP, Template, User
 from platform_app.services.invitation_generator import generate_all_invitations_for_event
 from platform_app.services.cloud_storage import UploadedInvitationFiles, upload_invitation_files
 from platform_app.services.password_reset import send_email, validate_mail_config
@@ -115,6 +116,92 @@ class StabilisationTests(unittest.TestCase):
             self.assertEqual([i.invitation_code for i in Invitation.query.order_by(Invitation.id)], codes)
             self.assertEqual(list((Path(folder) / "tmp").iterdir()), [])
 
+    def test_existing_files_are_reported_and_force_regenerates_them(self):
+        event = self.event()
+        invitation = self.invitation(event)
+        invitation.pdf_path = "https://old/pdf"
+        invitation.qr_path = "https://old/qr"
+        db.session.commit()
+
+        with tempfile.TemporaryDirectory() as folder, \
+                patch("platform_app.services.invitation_generator.TemplateRenderer"), \
+                patch("platform_app.services.invitation_generator.upload_invitation_files") as upload:
+            result = generate_all_invitations_for_event(
+                event=event, storage_dir=folder, base_public_url="https://test"
+            )
+            self.assertEqual(result["processed_guests"], 1)
+            self.assertEqual(result["files_generated"], 0)
+            self.assertEqual(result["files_skipped"], 1)
+            upload.assert_not_called()
+
+            upload.return_value = UploadedInvitationFiles(
+                "https://new/pdf", "https://new/qr"
+            )
+            result = generate_all_invitations_for_event(
+                event=event, storage_dir=folder, base_public_url="https://test",
+                force=True,
+            )
+            self.assertEqual(result["processed_guests"], 1)
+            self.assertEqual(result["files_generated"], 1)
+            self.assertEqual(result["files_skipped"], 0)
+
+    def test_generation_api_reports_processed_and_skipped_files(self):
+        event = self.event()
+        self.client.post(
+            "/auth/login",
+            data={"email": self.user.email, "password": "old-password"},
+        )
+        page = self.client.get(f"/client/events/{event.id}/guests").text
+        self.assertIn("Générer les fichiers manquants", page)
+        self.assertIn("Régénérer tous les fichiers", page)
+        self.assertIn("invitation-generation.js", page)
+        self.assertIn('data-total-guests="0"', page)
+        summary = {
+            "processed_guests": 2,
+            "files_generated": 0,
+            "files_skipped": 2,
+            "errors": 0,
+            "total_guests": 2,
+            "next_offset": None,
+        }
+        with patch(
+            "platform_app.routes.client.generate_all_invitations_for_event",
+            return_value=summary,
+        ) as generate:
+            response = self.client.post(
+                f"/client/events/{event.id}/invitations/generate-batch",
+                json={"offset": 0, "limit": 20, "force": True},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), summary)
+        self.assertTrue(generate.call_args.kwargs["force"])
+
+    def test_user_loader_retries_once_then_database_error_returns_503(self):
+        error = OperationalError("SELECT user", {}, RuntimeError("disconnect"))
+        active_user = SimpleNamespace(is_active=True)
+
+        with patch.object(
+            db.session, "get", side_effect=[error, active_user]
+        ) as get_user, patch.object(db.session, "remove") as remove_session:
+            self.assertIs(login_manager._user_callback("42"), active_user)
+            self.assertEqual(
+                get_user.call_args_list,
+                [call(User, 42), call(User, 42)],
+            )
+            remove_session.assert_called_once()
+
+        with self.client.session_transaction() as session:
+            session["_user_id"] = str(self.user.id)
+            session["_fresh"] = True
+        with patch.object(db.session, "get", side_effect=error), \
+                patch.object(db.session, "remove"):
+            response = self.client.get("/client/dashboard")
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("temporairement indisponible", response.text)
+
+    def test_database_connections_are_checked_before_reuse(self):
+        self.assertTrue(self.app.config["SQLALCHEMY_ENGINE_OPTIONS"]["pool_pre_ping"])
+
     def test_failed_regeneration_keeps_old_files(self):
         event = self.event()
         inv = self.invitation(event)
@@ -183,6 +270,7 @@ class StabilisationTests(unittest.TestCase):
         def upload(**kwargs):
             self.assertTrue(Path(kwargs["pdf_path"]).read_bytes().startswith(b"%PDF"))
             self.assertTrue(Path(kwargs["qr_path"]).read_bytes().startswith(b"\x89PNG"))
+            self.assertLess(Path(kwargs["pdf_path"]).stat().st_size, 3 * 1024 * 1024)
             return UploadedInvitationFiles("https://test/pdf", "https://test/qr")
         with tempfile.TemporaryDirectory() as folder:
             shutil.copytree(Path(__file__).resolve().parents[1] / "storage/templates", Path(folder) / "templates")

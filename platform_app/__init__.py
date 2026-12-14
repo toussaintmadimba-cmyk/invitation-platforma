@@ -3,6 +3,7 @@ from flask_sqlalchemy import SQLAlchemy
 from flask_migrate import Migrate
 from flask_login import LoginManager
 from flask_wtf.csrf import CSRFProtect, CSRFError
+from sqlalchemy.exc import OperationalError
 
 from .config import Config, validate_production_config
 
@@ -29,17 +30,39 @@ def create_app():
     # --- USER LOADER ---
     from .models import User  # éviter circular import
 
+    def discard_database_session():
+        try:
+            db.session.remove()
+        except Exception:
+            # Le nettoyage d'une connexion déjà rompue ne doit pas masquer
+            # l'erreur de base qui sera traitée juste après.
+            app.logger.warning(
+                "Impossible de fermer proprement la session de base de données.",
+                exc_info=True,
+            )
+
     @login_manager.user_loader
     def load_user(user_id: str):
         try:
-            user = db.session.get(User, int(user_id))
-            if user is None or not user.is_active:
-                return None
-            return user
-        except Exception:
-            db.session.rollback()
-            app.logger.exception("Erreur lors du chargement de l'utilisateur")
+            parsed_user_id = int(user_id)
+        except (TypeError, ValueError):
             return None
+
+        try:
+            user = db.session.get(User, parsed_user_id)
+        except OperationalError:
+            # La lecture est idempotente : après avoir abandonné la connexion
+            # défectueuse, une seule nouvelle tentative est sûre.
+            discard_database_session()
+            app.logger.warning(
+                "Connexion à la base interrompue pendant le chargement "
+                "de l'utilisateur ; nouvelle tentative."
+            )
+            user = db.session.get(User, parsed_user_id)
+
+        if user is None or not user.is_active:
+            return None
+        return user
 
     # --- BLUEPRINTS ---
     from .routes.auth import bp as auth_bp
@@ -59,5 +82,17 @@ def create_app():
             "errors/csrf_error.html",
             reason=error.description,
         ), 400
+
+    @app.errorhandler(OperationalError)
+    def handle_database_unavailable(error):
+        discard_database_session()
+        app.logger.error(
+            "Base de données temporairement indisponible.",
+            exc_info=(type(error), error, error.__traceback__),
+        )
+        # Rendu direct pour ne pas exécuter le processeur de contexte de
+        # Flask-Login, qui tenterait de relire l'utilisateur dans la base.
+        template = app.jinja_env.get_template("errors/database_unavailable.html")
+        return template.render(), 503
 
     return app

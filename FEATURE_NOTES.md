@@ -32,6 +32,7 @@ Depuis la racine du projet, sous Windows :
 ```powershell
 .venv/Scripts/python.exe -m unittest discover -s tests -v
 node tests/countdown.test.js
+node tests/invitation_generation.test.js
 ```
 
 Les tests Python utilisent uniquement une base SQLite temporaire en mémoire et un serveur SMTP simulé. Ils couvrent la récupération, les liens invalides/expirés/réutilisés, la protection CSRF, les comptes suspendus, la connexion, l'isolation des clients, la création/modification des événements et une réponse publique RSVP. Les tests JavaScript couvrent le calcul du compte à rebours, les échéances atteintes et les dates invalides.

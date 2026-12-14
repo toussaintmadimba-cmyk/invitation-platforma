@@ -395,7 +395,9 @@ def invitations_generate_batch(event_id: int):
     )
 
     return jsonify(
+        processed_guests=summary["processed_guests"],
         files_generated=summary["files_generated"],
+        files_skipped=summary["files_skipped"],
         errors=summary.get("errors", 0),
         total_guests=summary["total_guests"],
         next_offset=summary["next_offset"],
