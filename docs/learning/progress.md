@@ -37,6 +37,13 @@ Ces concepts sont structurants dans le dépôt et restent à apprendre ou à év
 - tests automatisés, simulations (`mock`) et tests d'intégration ;
 - déploiement Render avec Gunicorn et PostgreSQL.
 
+Rencontrés le 14/12/2026 :
+
+- **limitation de débit (rate limiting)** — table `auth_attempt` ; pourquoi en base et pas en mémoire (3 processus Gunicorn) ;
+- **proxy inverse et `X-Forwarded-For`** — `ProxyFix`, uniquement derrière Render ;
+- **intégration continue (CI)** — `.github/workflows/tests.yml`, tests lancés à chaque push ;
+- **coordonnées PDF** — ReportLab compte en millimètres depuis le bas de la page, l'image depuis le haut (cause du décalage des boutons RSVP).
+
 ## À revoir
 
 - Pourquoi modifier un modèle Python ne modifie pas automatiquement une base existante.
