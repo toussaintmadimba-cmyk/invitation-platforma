@@ -21,6 +21,12 @@ def create_app():
     app.config.from_object(Config)
     validate_production_config(app.config)
 
+    if app.config.get("TRUST_PROXY"):
+        from werkzeug.middleware.proxy_fix import ProxyFix
+
+        # Un seul proxy (Render) devant l'application.
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
+
     # --- INIT EXTENSIONS ---
     db.init_app(app)
     migrate.init_app(app, db, compare_type=True)

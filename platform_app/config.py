@@ -37,6 +37,13 @@ class Config:
         "pool_pre_ping": True,
     }
 
+    RATE_LIMIT_ENABLED = os.environ.get("RATE_LIMIT_ENABLED", "true").lower() == "true"
+    # Derrière le proxy de Render, l'IP réelle du visiteur arrive dans
+    # X-Forwarded-For. Ne pas l'activer sans proxy : l'en-tête serait falsifiable.
+    TRUST_PROXY = os.environ.get(
+        "TRUST_PROXY", "true" if APP_ENV == "production" else "false"
+    ).lower() == "true"
+
     STORAGE_DIR = os.environ.get(
         "STORAGE_DIR",
         os.path.join(BASE_DIR, "storage")

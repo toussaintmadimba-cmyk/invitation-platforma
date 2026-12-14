@@ -1,6 +1,14 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from . import db
 from flask_login import UserMixin
+
+
+def utcnow() -> datetime:
+    """Heure UTC sans fuseau, au format déjà utilisé par les colonnes existantes.
+
+    Remplace datetime.utcnow(), dépréciée depuis Python 3.12.
+    """
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 class User(UserMixin, db.Model):
@@ -10,7 +18,7 @@ class User(UserMixin, db.Model):
     password_hash = db.Column(db.String(255), nullable=False)
     role = db.Column(db.String(30), nullable=False, default="client")
     is_active = db.Column(db.Boolean, nullable=False, default=True)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=utcnow)
 
     events = db.relationship("Event", backref="user", lazy=True)
 
@@ -52,7 +60,7 @@ class Event(db.Model):
     instructions = db.Column(db.Text, nullable=True)
     is_active = db.Column(db.Boolean, default=True)
 
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=utcnow)
 
     template = db.relationship("Template", back_populates="events")
     guests = db.relationship("Guest", backref="event", lazy=True, cascade="all, delete-orphan")
@@ -88,7 +96,7 @@ class Guest(db.Model):
     email = db.Column(db.String(255), nullable=True)
     notes = db.Column(db.Text, nullable=True)
 
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=utcnow)
 
     # relations
     invitation = db.relationship("Invitation", backref="guest", uselist=False)
@@ -117,7 +125,7 @@ class Invitation(db.Model):
     pdf_path = db.Column(db.String(500), nullable=True)
     qr_path = db.Column(db.String(500), nullable=True)
 
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=utcnow)
 
     rsvp = db.relationship("RSVP", backref="invitation", uselist=False, cascade="all, delete-orphan")
 
@@ -131,4 +139,22 @@ class RSVP(db.Model):
     message = db.Column(db.Text, nullable=True)
 
     responded_at = db.Column(db.DateTime, nullable=True)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=utcnow)
+
+
+class AuthAttempt(db.Model):
+    """Trace d'une tentative de connexion ou de récupération de mot de passe.
+
+    Sert uniquement à limiter les essais répétés. `key_hash` est l'empreinte
+    SHA-256 d'un email ou d'une adresse IP : la valeur en clair n'est jamais
+    enregistrée.
+    """
+    __tablename__ = "auth_attempt"
+    __table_args__ = (
+        db.Index("ix_auth_attempt_lookup", "scope", "key_hash", "created_at"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    scope = db.Column(db.String(20), nullable=False)
+    key_hash = db.Column(db.String(64), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow, index=True)

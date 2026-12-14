@@ -1,9 +1,9 @@
-from datetime import datetime
+
 
 from flask import Blueprint, render_template, request, redirect, url_for, flash, abort
 
 from .. import db
-from ..models import Invitation, RSVP
+from ..models import Invitation, RSVP, utcnow
 
 
 bp = Blueprint("public", __name__)
@@ -76,7 +76,7 @@ def invitation_rsvp(code: str):
 
     rsvp.status = status
     rsvp.message = message or None
-    rsvp.responded_at = datetime.utcnow()
+    rsvp.responded_at = utcnow()
 
     db.session.add(rsvp)
     db.session.commit()
