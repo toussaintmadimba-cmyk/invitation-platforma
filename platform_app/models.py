@@ -108,6 +108,16 @@ class Guest(db.Model):
         "COUPLE": "Monsieur & Madame",
     }
 
+    TYPE_LABELS = {"single": "Personne seule", "couple": "Couple", "family": "Famille"}
+
+    @property
+    def civility_label(self) -> str:
+        return self.CIVILITY_LABELS.get((self.civility or "").upper(), "")
+
+    @property
+    def type_label(self) -> str:
+        return self.TYPE_LABELS.get(self.guest_type, self.guest_type or "")
+
     @property
     def display_name(self) -> str:
         """Nom tel qu'il apparaît sur l'invitation : « Madame Benita Ngete »."""
