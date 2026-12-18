@@ -43,25 +43,17 @@ GitHub, test final). Une case n'est cochée qu'après vérification réelle.
   régénération. Tout est conforme.
 - [x] 🤖 Intégration continue GitHub Actions (`.github/workflows/tests.yml`).
 
-## Étape 3 — Mettre en production (à faire ensemble)
+## Étape 3 — Mettre en production ✅ (18/12/2026)
 
-> `origin/main` a **8 commits de retard** sur `codex-dev`. Render déploie `main` : la
-> production n'aura ces corrections qu'une fois la pull request fusionnée.
-
-1. [x] 👤 Render déploie `main` : **fusionner dans `main` = mettre en production.**
-2. [x] 🤖 `codex-dev` poussé sur GitHub (14/12). CI GitHub au vert.
-   - [ ] 👤 Créer la pull request `codex-dev` → `main` (texte prêt dans
-     `docs/PR_codex-dev_pilote.md`).
-3. [ ] 👤 **Sauvegarder PostgreSQL** avant la fusion (Render → base → *Backups* ou
-   *Export*). Le déploiement applique une migration (nouvelle table `auth_attempt`,
-   sans modification des données existantes).
-4. [ ] 👤 Vérifier dans Render → *Environment* que ces variables existent :
-   `DATABASE_URL`, `SECRET_KEY`, `BASE_PUBLIC_URL`, `CLOUDINARY_CLOUD_NAME`,
-   `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_FROM`,
-   `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_USE_TLS`, `MAIL_USE_SSL`.
-5. [ ] 👤 Fusionner la pull request, attendre le déploiement, puis dans Render → *Shell* :
-   `python check_services.py --send-test ton-adresse@exemple.com`
-   Résultat attendu : toutes les variables « présent », un email de test reçu.
+- [x] 🤖 Fusion de `codex-dev` dans `main` et push : Render déploie automatiquement `main`.
+- [x] 🤖 1er déploiement en échec (`No module named 'psycopg'`) : SQLAlchemy 2.1 non figé
+  choisissait le mauvais pilote PostgreSQL. Corrigé (pilote explicite + versions figées),
+  reproduit puis vérifié en local, redéployé.
+- [x] 🤖 Vérifié depuis l'extérieur : nouvelle version en ligne, migration appliquée sur
+  PostgreSQL (la table `auth_attempt` enregistre bien les échecs de connexion).
+- ℹ️ Pas de Shell sur le plan gratuit Render : Cloudinary et SMTP se vérifient avec la fiche
+  de test ci-dessous (points 4 et 10). En cas d'échec, copier les logs Render.
+- ⚠️ Plan gratuit : le site s'endort sans visite et met jusqu'à ~1 min à se réveiller.
 
 ## Étape 4 — Fiche de test final (sur le site déployé)
 
@@ -94,5 +86,6 @@ Note ✅ ou ❌ et ce que tu observes :
 
 - 14/12 — État initial : 31 tests Python + 12 assertions JS au vert. Lot en cours commité
   (`530f973`).
+- 18/12 — Mise en production réussie après correction du pilote PostgreSQL (`a6b2945`).
 - 14/12 — Étapes 1 et 2 réalisées : 54 tests Python + 12 assertions JS au vert, parcours
   complet vérifié en local dans le navigateur. Commits `5ab9f5f` → `e8c99a1`.
