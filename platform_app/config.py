@@ -9,8 +9,15 @@ DEFAULT_SQLITE_DATABASE_URL = "sqlite:///" + DEFAULT_SQLITE_DB_PATH.replace("\\"
 
 
 def normalize_database_url(database_url: str) -> str:
-    if database_url.startswith("postgres://"):
-        return "postgresql://" + database_url[len("postgres://"):]
+    """Impose le pilote psycopg2 pour les URL PostgreSQL sans pilote explicite.
+
+    Render fournit « postgres://… » ou « postgresql://… ». Sans pilote indiqué,
+    SQLAlchemy 2.1 choisit psycopg (v3), qui n'est pas installé : c'est ce qui a
+    fait échouer le déploiement du 18/12/2026.
+    """
+    for prefix in ("postgres://", "postgresql://"):
+        if database_url.startswith(prefix):
+            return "postgresql+psycopg2://" + database_url[len(prefix):]
     return database_url
 
 
