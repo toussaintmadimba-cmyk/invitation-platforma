@@ -4,68 +4,79 @@
   "page_size": "A5",
   "pages": [
     {
-      "background": "page_1.png",
+      "background": "page_1_pdf.jpg",
       "elements": []
     },
     {
-      "background": "page_2.png",
+      "background": "page_2_blank.jpg",
       "elements": [
         {
           "type": "text",
           "key": "guest_label",
-          "x_mm": 20,
-          "y_mm": 130,
-          "size": 16,
-          "align": "left"
+          "x_mm": 74,
+          "y_mm": 60,
+          "align": "center",
+          "vertical_center": true,
+          "font": "Times-BoldItalic",
+          "size": 26,
+          "min_size": 15,
+          "max_width_mm": 92,
+          "max_lines": 2,
+          "color": "#A9822F"
         },
         {
           "type": "text",
           "key": "table_label",
-          "x_mm": 20,
-          "y_mm": 118,
-          "size": 11,
-          "align": "left"
+          "x_mm": 74,
+          "y_mm": 43,
+          "align": "center",
+          "font": "Times-Roman",
+          "size": 13,
+          "min_size": 9,
+          "max_width_mm": 90,
+          "max_lines": 1,
+          "color": "#1E3B2F"
         },
         {
           "type": "qr",
           "key": "qr",
-          "x_mm": 110,
-          "y_mm": 20,
-          "w_mm": 25,
-          "h_mm": 25
+          "x_mm": 66.25,
+          "y_mm": 6.5,
+          "w_mm": 15.5,
+          "h_mm": 15.5
         }
       ]
     },
     {
-      "background": "page_3.png",
+      "background": "page_3_pdf.jpg",
       "elements": []
     },
     {
-      "background": "page_4.png",
+      "background": "page_4_pdf.jpg",
       "elements": [
         {
           "type": "rsvp_link",
           "action": "yes",
-          "x_mm": 25,
-          "y_mm": 95,
-          "w_mm": 100,
-          "h_mm": 12
+          "x_mm": 20,
+          "y_mm": 121.5,
+          "w_mm": 104,
+          "h_mm": 15.4
         },
         {
           "type": "rsvp_link",
           "action": "no",
-          "x_mm": 25,
-          "y_mm": 80,
-          "w_mm": 110,
-          "h_mm": 12
+          "x_mm": 20,
+          "y_mm": 99.1,
+          "w_mm": 104,
+          "h_mm": 15.3
         },
         {
           "type": "rsvp_link",
           "action": "later",
-          "x_mm": 25,
-          "y_mm": 65,
-          "w_mm": 100,
-          "h_mm": 12
+          "x_mm": 20,
+          "y_mm": 76.6,
+          "w_mm": 104,
+          "h_mm": 15.4
         }
       ]
     }

@@ -3,13 +3,15 @@ from datetime import datetime
 
 from flask import Blueprint, render_template, request, redirect, url_for, flash, abort, current_app, send_file, jsonify
 from flask_login import login_required, current_user
+from sqlalchemy import func
 
 from .. import db
-from ..models import Event, Guest, Invitation, RSVP
+from ..models import Event, Guest, Invitation, RSVP, Template
 from ..services.invitation_generator import generate_all_invitations_for_event
 
 
 bp = Blueprint("client", __name__, url_prefix="/client")
+DEFAULT_TEMPLATE_SLUG = "template_001"
 
 
 def _require_client():
@@ -18,10 +20,25 @@ def _require_client():
 
 
 def _get_client_event_or_404(event_id: int) -> Event:
-    event = Event.query.get_or_404(event_id)
+    event = db.get_or_404(Event, event_id)
     if event.user_id != current_user.id:
         abort(403)
     return event
+
+
+def _get_active_template_from_form(*, current_template=None):
+    template_id = (request.form.get("template_id") or "").strip()
+    if not template_id:
+        if current_template is not None:
+            return current_template if current_template.is_active else None
+        return Template.query.filter_by(
+            slug=DEFAULT_TEMPLATE_SLUG, is_active=True
+        ).one_or_none()
+    try:
+        template_id = int(template_id)
+    except ValueError:
+        return None
+    return Template.query.filter_by(id=template_id, is_active=True).one_or_none()
 
 
 def _resolve_file_path(path_in_db: str) -> str:
@@ -71,7 +88,15 @@ def dashboard():
     events = Event.query.filter_by(user_id=current_user.id).order_by(Event.created_at.desc()).all()
 
     total_events = len(events)
-    total_guests = sum(Guest.query.filter_by(event_id=e.id).count() for e in events)
+    total_groups, total_guests = db.session.query(
+        func.count(Guest.id), func.coalesce(func.sum(Guest.party_size), 0)
+    ).join(Event).filter(Event.user_id == current_user.id).one()
+    confirmed_guests = db.session.query(func.count(RSVP.id)).join(
+        Invitation, RSVP.invitation_id == Invitation.id
+    ).join(Event, Invitation.event_id == Event.id).filter(
+        Event.user_id == current_user.id,
+        RSVP.status == "yes",
+    ).scalar()
     active_events = sum(1 for e in events if e.is_active)
 
     return render_template(
@@ -79,6 +104,8 @@ def dashboard():
         events=events,
         total_events=total_events,
         total_guests=total_guests,
+        total_groups=total_groups,
+        confirmed_guests=confirmed_guests,
         active_events=active_events,
     )
 
@@ -91,7 +118,8 @@ def events_list():
     _require_client()
 
     events = Event.query.filter_by(user_id=current_user.id).order_by(Event.created_at.desc()).all()
-    return render_template("client/events.html", events=events)
+    templates = Template.query.filter_by(is_active=True).order_by(Template.name).all()
+    return render_template("client/events.html", events=events, templates=templates)
 
 
 @bp.post("/events")
@@ -105,9 +133,14 @@ def events_create():
     address = (request.form.get("address") or "").strip()
 
     instructions = (request.form.get("instructions") or "").strip()
+    template = _get_active_template_from_form()
 
     if not title or not event_datetime_raw or not location_name or not address:
         flash("Titre, date/heure, lieu et adresse sont obligatoires.", "danger")
+        return redirect(url_for("client.events_list"))
+
+    if template is None:
+        flash("Choisissez un template actif valide.", "danger")
         return redirect(url_for("client.events_list"))
 
     try:
@@ -118,6 +151,7 @@ def events_create():
 
     event = Event(
         user_id=current_user.id,
+        template_id=template.id,
         title=title,
         event_datetime=event_datetime,
         location_name=location_name,
@@ -143,7 +177,10 @@ def events_edit_get(event_id: int):
     _require_client()
 
     event = _get_client_event_or_404(event_id)
-    return render_template("client/event_edit.html", event=event)
+    templates = Template.query.filter_by(is_active=True).order_by(Template.name).all()
+    return render_template(
+        "client/event_edit.html", event=event, templates=templates
+    )
 
 
 @bp.post("/events/<int:event_id>/edit")
@@ -158,9 +195,14 @@ def events_edit_post(event_id: int):
     location_name = (request.form.get("location_name") or "").strip()
     address = (request.form.get("address") or "").strip()
     instructions = (request.form.get("instructions") or "").strip()
+    template = _get_active_template_from_form(current_template=event.template)
 
     if not title or not event_datetime_raw or not location_name or not address:
         flash("Titre, date/heure, lieu et adresse sont obligatoires.", "danger")
+        return redirect(url_for("client.events_edit_get", event_id=event.id))
+
+    if template is None:
+        flash("Choisissez un template actif valide.", "danger")
         return redirect(url_for("client.events_edit_get", event_id=event.id))
 
     try:
@@ -170,6 +212,7 @@ def events_edit_post(event_id: int):
         return redirect(url_for("client.events_edit_get", event_id=event.id))
 
     event.title = title
+    event.template_id = template.id
     event.event_datetime = event_datetime
     event.location_name = location_name
     event.address = address
@@ -231,7 +274,64 @@ def guests_list(event_id: int):
         guests=guests,
         invitations_count=invitations_count,
         rsvp_stats=rsvp_stats,
+        total_people=sum(g.party_size for g in guests),
     )
+
+def _read_guest_form():
+    """Lit et valide le formulaire invité (ajout ou modification).
+
+    Retourne (champs, None) si tout est valide, sinon (None, message d'erreur).
+    Les mêmes règles s'appliquent aux deux formulaires : un invité modifié ne
+    peut pas contourner les contrôles de l'ajout.
+    """
+    full_name = (request.form.get("full_name") or "").strip()
+
+    civility = (request.form.get("civility") or "").strip().upper()
+    if civility not in Guest.CIVILITY_LABELS:
+        civility = "MME"
+
+    guest_type = (request.form.get("guest_type") or "").strip().lower()
+    if guest_type not in ("single", "couple", "family"):
+        return None, "Choisissez un type d’invitation valide."
+
+    if not full_name:
+        return None, "Le nom complet est obligatoire."
+
+    party_size_raw = (request.form.get("party_size") or "").strip()
+    try:
+        party_size = int(party_size_raw) if party_size_raw else {"single": 1, "couple": 2, "family": 3}[guest_type]
+    except ValueError:
+        return None, "Le nombre de personnes doit être un nombre."
+
+    if (not 1 <= party_size <= 100
+            or (guest_type == "single" and party_size != 1)
+            or (guest_type == "couple" and party_size != 2)
+            or (guest_type == "family" and party_size < 2)):
+        return None, "Prévoyez 1 personne seule, 2 pour un couple, ou 2 à 100 pour une famille."
+
+    def optional(name):
+        return (request.form.get(name) or "").strip() or None
+
+    return {
+        "civility": civility,
+        "full_name": full_name,
+        "guest_type": guest_type,
+        "party_size": party_size,
+        "table_name": optional("table_name"),
+        "phone": optional("phone"),
+        "email": optional("email"),
+        "notes": optional("notes"),
+    }, None
+
+
+def _get_client_guest_or_404(guest_id: int) -> Guest:
+    guest = db.session.get(Guest, guest_id)
+    if guest is None:
+        abort(404)
+    if guest.event.user_id != current_user.id:
+        abort(403)
+    return guest
+
 
 @bp.post("/events/<int:event_id>/guests")
 @login_required
@@ -240,50 +340,12 @@ def guests_create(event_id: int):
 
     event = _get_client_event_or_404(event_id)
 
-    full_name = (request.form.get("full_name") or "").strip()
-
-    civility = (request.form.get("civility") or "").strip().upper()
-    if civility not in ("MR", "MME", "MLLE", "COUPLE"):
-        civility = "MME"
-
-    guest_type = (request.form.get("guest_type") or "").strip().lower()
-    if guest_type not in ("single", "couple", "family"):
-        guest_type = "single"
-
-    party_size_raw = (request.form.get("party_size") or "").strip()
-    table_name = (request.form.get("table_name") or "").strip()
-    phone = (request.form.get("phone") or "").strip()
-    email = (request.form.get("email") or "").strip()
-    notes = (request.form.get("notes") or "").strip()
-
-    if not full_name:
-        flash("Le nom complet est obligatoire.", "danger")
+    fields, error = _read_guest_form()
+    if error:
+        flash(error, "danger")
         return redirect(url_for("client.guests_list", event_id=event.id))
 
-    try:
-        party_size = int(party_size_raw) if party_size_raw else None
-    except ValueError:
-        flash("Le nombre de personnes doit être un nombre.", "danger")
-        return redirect(url_for("client.guests_list", event_id=event.id))
-
-    if guest_type == "single":
-        party_size = 1
-    elif guest_type == "couple":
-        party_size = party_size or 2
-    elif guest_type == "family":
-        party_size = party_size or 3
-
-    guest = Guest(
-        event_id=event.id,
-        civility=civility,
-        full_name=full_name,
-        guest_type=guest_type,
-        party_size=party_size,
-        table_name=table_name or None,
-        phone=phone or None,
-        email=email or None,
-        notes=notes or None,
-    )
+    guest = Guest(event_id=event.id, **fields)
 
     db.session.add(guest)
     db.session.commit()
@@ -292,15 +354,70 @@ def guests_create(event_id: int):
     return redirect(url_for("client.guests_list", event_id=event.id))
 
 
+# Champs imprimés sur le PDF : les modifier rend le fichier existant obsolète.
+PRINTED_GUEST_FIELDS = ("civility", "full_name", "table_name")
+
+
+@bp.get("/guests/<int:guest_id>/edit")
+@login_required
+def guests_edit_get(guest_id: int):
+    _require_client()
+    guest = _get_client_guest_or_404(guest_id)
+    invitation = guest.invitation
+    return render_template(
+        "client/guest_edit.html",
+        guest=guest,
+        event=guest.event,
+        has_files=bool(invitation and invitation.pdf_path),
+    )
+
+
+@bp.post("/guests/<int:guest_id>/edit")
+@login_required
+def guests_edit_post(guest_id: int):
+    _require_client()
+    guest = _get_client_guest_or_404(guest_id)
+
+    fields, error = _read_guest_form()
+    if error:
+        flash(error, "danger")
+        return redirect(url_for("client.guests_edit_get", guest_id=guest.id))
+
+    printed_changed = any(
+        getattr(guest, name) != fields[name] for name in PRINTED_GUEST_FIELDS
+    )
+    for name, value in fields.items():
+        setattr(guest, name, value)
+
+    invitation = guest.invitation
+    stale_pdf = printed_changed and invitation is not None and bool(invitation.pdf_path)
+    if stale_pdf:
+        # Le code d'invitation (donc le QR et les liens RSVP) est conservé.
+        # Vider les chemins fait apparaître l'invitation comme « fichier
+        # manquant » : le bouton « Générer les fichiers manquants » la refera.
+        # L'ancienne révision Cloudinary n'est pas supprimée.
+        invitation.pdf_path = None
+        invitation.qr_path = None
+
+    db.session.commit()
+
+    if stale_pdf:
+        flash(
+            "Invité modifié ✅ Son ancien PDF n'est plus proposé : cliquez sur "
+            "« Générer les fichiers manquants » pour créer la nouvelle version.",
+            "warning",
+        )
+    else:
+        flash("Invité modifié ✅", "success")
+    return redirect(url_for("client.guests_list", event_id=guest.event_id))
+
+
 @bp.post("/guests/<int:guest_id>/delete")
 @login_required
 def guests_delete(guest_id: int):
     _require_client()
 
-    guest = Guest.query.get_or_404(guest_id)
-
-    if guest.event.user_id != current_user.id:
-        abort(403)
+    guest = _get_client_guest_or_404(guest_id)
 
     invitation = Invitation.query.filter_by(guest_id=guest.id).first()
     if invitation:
@@ -324,6 +441,8 @@ def invitations_generate_batch(event_id: int):
 
     event = _get_client_event_or_404(event_id)
     payload = request.get_json(silent=True) or {}
+    if not isinstance(payload, dict):
+        return jsonify(error="Requête invalide."), 400
 
     try:
         offset = int(payload.get("offset", request.args.get("offset", 0)))
@@ -348,7 +467,9 @@ def invitations_generate_batch(event_id: int):
     )
 
     return jsonify(
+        processed_guests=summary["processed_guests"],
         files_generated=summary["files_generated"],
+        files_skipped=summary["files_skipped"],
         errors=summary.get("errors", 0),
         total_guests=summary["total_guests"],
         next_offset=summary["next_offset"],
@@ -377,7 +498,7 @@ def invitations_list(event_id: int):
 def invitation_download_pdf(inv_id: int):
     _require_client()
 
-    invitation = Invitation.query.get_or_404(inv_id)
+    invitation = db.get_or_404(Invitation, inv_id)
 
     if invitation.event.user_id != current_user.id:
         abort(403)
@@ -408,7 +529,7 @@ def invitation_download_pdf(inv_id: int):
 def invitation_download_qr(inv_id: int):
     _require_client()
 
-    invitation = Invitation.query.get_or_404(inv_id)
+    invitation = db.get_or_404(Invitation, inv_id)
 
     if invitation.event.user_id != current_user.id:
         abort(403)

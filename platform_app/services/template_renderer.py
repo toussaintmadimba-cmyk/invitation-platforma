@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
 import qrcode
+from reportlab.lib.colors import HexColor
 from reportlab.lib.pagesizes import A5, A4
 from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader
@@ -15,6 +16,12 @@ PAGE_SIZES = {
     "A5": A5,
     "A4": A4,
 }
+
+
+@dataclass
+class TextLayout:
+    lines: list
+    font_size: float
 
 
 @dataclass
@@ -172,25 +179,30 @@ class TemplateRenderer:
         y = float(element.get("y_mm", 0)) * mm
 
         font_name = element.get("font", "Helvetica")
-        font_size = int(element.get("size", element.get("font_size", 12)))
+        font_size = float(element.get("size", element.get("font_size", 12)))
         align = str(element.get("align", "left")).lower()
         max_width_mm = element.get("max_width_mm")
 
+        lines = self.layout_text_lines(
+            text=text,
+            font_name=font_name,
+            font_size=font_size,
+            max_width=float(max_width_mm) * mm if max_width_mm else None,
+            min_font_size=float(element.get("min_size", font_size)),
+            max_lines=int(element.get("max_lines", 0)) or None,
+        )
+        font_size = lines.font_size
+
         pdf.setFont(font_name, font_size)
+        pdf.setFillColor(HexColor(element.get("color", "#000000")))
 
-        if max_width_mm:
-            lines = self._wrap_text(
-                text=text,
-                font_name=font_name,
-                font_size=font_size,
-                max_width=float(max_width_mm) * mm,
-            )
-        else:
-            lines = [text]
+        line_height = font_size * float(element.get("line_spacing", 1.2))
+        if element.get("vertical_center"):
+            # y désigne alors le milieu du bloc : un nom sur deux lignes
+            # reste centré dans la zone prévue au lieu de déborder vers le bas.
+            y += (len(lines.lines) - 1) * line_height / 2
 
-        line_height = float(element.get("line_height", font_size * 1.25))
-
-        for index, line in enumerate(lines):
+        for index, line in enumerate(lines.lines):
             current_y = y - (index * line_height)
 
             if align == "center":
@@ -272,6 +284,44 @@ class TemplateRenderer:
     def _build_invite_url(self, base_public_url: str, invitation_code: str) -> str:
         base = (base_public_url or "").rstrip("/")
         return f"{base}/i/{invitation_code}" if base else f"/i/{invitation_code}"
+
+    def layout_text_lines(
+        self,
+        *,
+        text: str,
+        font_name: str,
+        font_size: float,
+        max_width: Optional[float],
+        min_font_size: float,
+        max_lines: Optional[int],
+    ) -> "TextLayout":
+        """Choisit la plus grande taille qui fait tenir le texte dans la zone.
+
+        On réduit d'abord la police sur une seule ligne jusqu'à min_font_size,
+        puis on autorise le retour à la ligne (dans la limite de max_lines).
+        """
+        if not max_width:
+            return TextLayout([text], font_size)
+
+        size = font_size
+        while size > min_font_size and stringWidth(text, font_name, size) > max_width:
+            size = max(min_font_size, size - 0.5)
+
+        if stringWidth(text, font_name, size) <= max_width:
+            return TextLayout([text], size)
+
+        lines = self._wrap_text(
+            text=text, font_name=font_name, font_size=size, max_width=max_width
+        )
+        if max_lines and len(lines) > max_lines:
+            kept = lines[: max_lines - 1]
+            kept.append(" ".join(lines[max_lines - 1:]))
+            lines = kept
+            # Dernier recours : réduire encore pour que la ligne finale tienne.
+            widest = max(stringWidth(line, font_name, size) for line in lines)
+            if widest > max_width:
+                size = size * max_width / widest
+        return TextLayout(lines, size)
 
     def _wrap_text(
         self,

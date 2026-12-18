@@ -17,7 +17,7 @@
   <div class="col-md-4">
     <div class="card shadow-sm">
       <div class="card-body">
-        <div class="text-muted small">Confirmés</div>
+        <div class="text-muted small">Invitations acceptées</div>
         <div class="h3 text-success mb-0">{{ rsvp_stats.yes }}</div>
       </div>
     </div>
@@ -26,7 +26,7 @@
   <div class="col-md-4">
     <div class="card shadow-sm">
       <div class="card-body">
-        <div class="text-muted small">Refus</div>
+        <div class="text-muted small">Invitations refusées</div>
         <div class="h3 text-danger mb-0">{{ rsvp_stats.no }}</div>
       </div>
     </div>
@@ -35,13 +35,14 @@
   <div class="col-md-4">
     <div class="card shadow-sm">
       <div class="card-body">
-        <div class="text-muted small">En attente</div>
+        <div class="text-muted small">Invitations sans réponse</div>
         <div class="h3 text-secondary mb-0">{{ rsvp_stats.pending }}</div>
       </div>
     </div>
   </div>
 </div>
 
+<p class="text-muted">{{ total_people }} personne(s) invitée(s) · {{ guests|length }} groupe(s) · {{ invitations_count }} invitation(s) créée(s). Les réponses ci-dessus concernent les invitations, pas les entrées.</p>
 <div class="row g-3">
   <div class="col-lg-5">
     <div class="card shadow-sm">
@@ -49,60 +50,7 @@
         <h5 class="mb-3">Ajouter un invité</h5>
 
         <form method="post" action="{{ url_for('client.guests_create', event_id=event.id) }}">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-
-          <div class="mb-3">
-            <label class="form-label">Civilité</label>
-            <select class="form-select" name="civility" required>
-              <option value="MR">MR</option>
-              <option value="MME" selected>MME</option>
-              <option value="MLLE">MLLE</option>
-              <option value="COUPLE">COUPLE</option>
-            </select>
-          </div>
-
-          <div class="mb-3">
-            <label class="form-label">Nom complet</label>
-            <input class="form-control" name="full_name" required>
-          </div>
-
-          <div class="row g-2">
-            <div class="col-md-6">
-              <label class="form-label">Type</label>
-              <select class="form-select" name="guest_type" required>
-                <option value="single">Single</option>
-                <option value="couple">Couple</option>
-                <option value="family">Famille</option>
-              </select>
-            </div>
-
-            <div class="col-md-6">
-              <label class="form-label">Taille du groupe</label>
-              <input class="form-control" name="party_size" placeholder="Auto si single">
-            </div>
-          </div>
-
-          <div class="row g-2 mt-1">
-            <div class="col-md-6">
-              <label class="form-label">Table</label>
-              <input class="form-control" name="table_name">
-            </div>
-
-            <div class="col-md-6">
-              <label class="form-label">Téléphone</label>
-              <input class="form-control" name="phone">
-            </div>
-          </div>
-
-          <div class="mt-2">
-            <label class="form-label">Email</label>
-            <input class="form-control" type="email" name="email">
-          </div>
-
-          <div class="mt-2">
-            <label class="form-label">Notes internes</label>
-            <textarea class="form-control" name="notes" rows="3"></textarea>
-          </div>
+          {% with guest=None %}{% include "client/_guest_form_fields.html" %}{% endwith %}
 
           <button class="btn btn-dark w-100 mt-3">Ajouter</button>
         </form>
@@ -117,25 +65,7 @@
           Déjà générées : <strong>{{ invitations_count }}</strong>
         </div>
 
-        <button
-  id="generateInvitationsButton"
-  class="btn btn-success w-100"
-  type="button"
-  data-generate-url="{{ url_for('client.invitations_generate_batch', event_id=event.id) }}"
->
-  Générer / mettre à jour
-</button>
-
-<div id="generationProgress" class="alert alert-info d-none mt-2" role="status">
-  <div class="d-flex justify-content-between align-items-center mb-2">
-    <strong>Génération en cours...</strong>
-    <span id="generationProgressText">0 / 0 généré(s)</span>
-  </div>
-  <div class="progress" role="progressbar" aria-label="Progression de la génération">
-    <div id="generationProgressBar" class="progress-bar" style="width: 0%"></div>
-  </div>
-  <div id="generationSummary" class="small mt-2">0 fichier(s), 0 erreur(s)</div>
-</div>
+        {% include "client/_generation_controls.html" %}
 
         <a class="btn btn-outline-dark w-100 mt-2"
            href="{{ url_for('client.invitations_list', event_id=event.id) }}">
@@ -167,17 +97,21 @@
               {% for g in guests %}
                 <tr>
                   <td>{{ g.full_name }}</td>
-                  <td>{{ g.civility or "-" }}</td>
-                  <td><span class="badge text-bg-dark">{{ g.guest_type }}</span></td>
+                  <td>{{ g.civility_label or "-" }}</td>
+                  <td><span class="badge text-bg-dark">{{ g.type_label }}</span></td>
                   <td>{{ g.party_size }}</td>
                   <td>{{ g.table_name or "-" }}</td>
                   <td class="text-end">
-                    <form method="post"
-                          action="{{ url_for('client.guests_delete', guest_id=g.id) }}"
-                          onsubmit="return confirm('Supprimer cet invité et son invitation ?');">
-                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                      <button class="btn btn-sm btn-outline-danger">Supprimer</button>
-                    </form>
+                    <div class="d-inline-flex gap-1">
+                      <a class="btn btn-sm btn-outline-dark"
+                         href="{{ url_for('client.guests_edit_get', guest_id=g.id) }}">Modifier</a>
+                      <form method="post"
+                            action="{{ url_for('client.guests_delete', guest_id=g.id) }}"
+                            onsubmit="return confirm('Supprimer cet invité et son invitation ?');">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button class="btn btn-sm btn-outline-danger">Supprimer</button>
+                      </form>
+                    </div>
                   </td>
                 </tr>
               {% else %}
@@ -194,74 +128,5 @@
     </div>
   </div>
 </div>
-<script>
-document.addEventListener("DOMContentLoaded", () => {
-  const button = document.getElementById("generateInvitationsButton");
-  const progressBox = document.getElementById("generationProgress");
-  const progressText = document.getElementById("generationProgressText");
-  const progressBar = document.getElementById("generationProgressBar");
-  const summaryText = document.getElementById("generationSummary");
-  const batchSize = 20;
-  const csrfToken = "{{ csrf_token() }}";
-
-  if (!button) { return; }
-
-  const updateProgress = (processed, total, filesGenerated, errors) => {
-    const safeTotal = total || 0;
-    const safeProcessed = Math.min(processed, safeTotal);
-    const percent = safeTotal ? Math.round((safeProcessed / safeTotal) * 100) : 0;
-    progressText.textContent = `${safeProcessed} / ${safeTotal} généré(s)`;
-    progressBar.style.width = `${percent}%`;
-    progressBar.textContent = `${percent}%`;
-    summaryText.textContent = `${filesGenerated} fichier(s), ${errors} erreur(s)`;
-  };
-
-  button.addEventListener("click", async () => {
-    if (!confirm("Générer les PDF + QR manquants pour tous les invités ?")) { return; }
-
-    const generateUrl = button.dataset.generateUrl;
-    let offset = 0;
-    let totalGuests = 0;
-    let filesGenerated = 0;
-    let errors = 0;
-
-    button.disabled = true;
-    progressBox.classList.remove("d-none", "alert-success", "alert-danger");
-    progressBox.classList.add("alert-info");
-    updateProgress(0, 0, 0, 0);
-
-    try {
-      while (offset !== null) {
-        const response = await fetch(`${generateUrl}?offset=${offset}&limit=${batchSize}`, {
-          method: "POST",
-          headers: {
-            "Accept": "application/json",
-            "X-CSRFToken": csrfToken,
-          },
-        });
-        if (!response.ok) { throw new Error(`HTTP ${response.status}`); }
-
-        const result = await response.json();
-        totalGuests = result.total_guests;
-        filesGenerated += result.files_generated;
-        errors += result.errors;
-
-        const nextOffset = result.next_offset;
-        const processed = nextOffset === null ? totalGuests : nextOffset;
-        updateProgress(processed, totalGuests, filesGenerated, errors);
-        offset = nextOffset;
-      }
-      progressBox.classList.remove("alert-info");
-      progressBox.classList.add("alert-success");
-      summaryText.textContent = `Terminé : ${filesGenerated} fichier(s) généré(s), ${errors} erreur(s).`;
-    } catch (error) {
-      progressBox.classList.remove("alert-info");
-      progressBox.classList.add("alert-danger");
-      summaryText.textContent = `Erreur pendant la génération : ${error.message}`;
-    } finally {
-      button.disabled = false;
-    }
-  });
-});
-</script>
+<script src="{{ url_for('static', filename='js/invitation-generation.js') }}"></script>
 {% endblock %}

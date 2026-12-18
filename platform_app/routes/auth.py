@@ -4,15 +4,31 @@ from flask_login import login_user, logout_user, login_required, current_user
 
 from .. import db
 from ..models import User
+from ..services import rate_limit
 from ..services.password_reset import get_reset_user, send_reset_email
 
 bp = Blueprint("auth", __name__, url_prefix="/auth")
+
+TOO_MANY_ATTEMPTS = "Trop de tentatives. Patientez quelques minutes avant de réessayer."
+
+
+def password_error(password: str):
+    """Règle commune à l'inscription et à la récupération du mot de passe."""
+    if len(password) < 8:
+        return "Le mot de passe doit contenir au moins 8 caractères."
+    if len(password) > 256:
+        return "Le mot de passe ne doit pas dépasser 256 caractères."
+    return None
 
 
 @bp.route("/forgot-password", methods=["GET", "POST"])
 def forgot_password():
     if request.method == "POST":
         email = (request.form.get("email") or "").strip().lower()
+        if rate_limit.is_limited("reset", email, rate_limit.RESET_RULES):
+            flash(TOO_MANY_ATTEMPTS, "danger")
+            return render_template("auth/forgot_password.html"), 429
+        rate_limit.record("reset", email)
         user = User.query.filter_by(email=email, is_active=True).first()
         if user:
             try:
@@ -33,10 +49,9 @@ def reset_password(token):
     if request.method == "POST":
         password = (request.form.get("password") or "").strip()
         confirmation = (request.form.get("password_confirm") or "").strip()
-        if len(password) < 8:
-            flash("Le mot de passe doit contenir au moins 8 caractères.", "danger")
-        elif len(password) > 256:
-            flash("Le mot de passe ne doit pas dépasser 256 caractères.", "danger")
+        error = password_error(password)
+        if error:
+            flash(error, "danger")
         elif password != confirmation:
             flash("Les mots de passe ne correspondent pas.", "danger")
         else:
@@ -79,11 +94,17 @@ def register_post():
     if current_user.is_authenticated:
         return _redirect_for_user(current_user)
 
+    name = (request.form.get("name") or "").strip()
     email = (request.form.get("email") or "").strip().lower()
     password = (request.form.get("password") or "").strip()
 
-    if not email or not password:
-        flash("Email et mot de passe obligatoires.", "danger")
+    if not name or not email or not password:
+        flash("Nom, email et mot de passe obligatoires.", "danger")
+        return redirect(url_for("auth.register_get"))
+
+    error = password_error(password)
+    if error:
+        flash(error, "danger")
         return redirect(url_for("auth.register_get"))
 
     existing = User.query.filter_by(email=email).first()
@@ -92,6 +113,7 @@ def register_post():
         return redirect(url_for("auth.login_get"))
 
     user = User(
+        name=name,
         email=email,
         password_hash=generate_password_hash(password),
         role="client",
@@ -119,8 +141,13 @@ def login_post():
     email = (request.form.get("email") or "").strip().lower()
     password = (request.form.get("password") or "").strip()
 
+    if rate_limit.is_limited("login", email, rate_limit.LOGIN_RULES):
+        flash(TOO_MANY_ATTEMPTS, "danger")
+        return render_template("auth/login.html"), 429
+
     user = User.query.filter_by(email=email).first()
     if user is None or not check_password_hash(user.password_hash, password):
+        rate_limit.record("login", email)
         flash("Email ou mot de passe incorrect.", "danger")
         return redirect(url_for("auth.login_get"))
 
@@ -128,6 +155,7 @@ def login_post():
         flash("Ce compte a été désactivé...", "danger")
         return redirect(url_for("auth.login_get"))
 
+    rate_limit.clear("login", [email])
     flash("Connecté ✅", "success")
     return _redirect_for_user(user)
 

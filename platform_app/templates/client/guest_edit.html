@@ -1,0 +1,32 @@
+{% extends "partials/_base.html" %}
+{% block content %}
+
+<div class="d-flex align-items-center justify-content-between mb-3">
+  <div>
+    <h3 class="mb-0">Modifier un invité</h3>
+    <div class="text-muted">{{ event.title }}</div>
+  </div>
+  <a class="btn btn-outline-dark" href="{{ url_for('client.guests_list', event_id=event.id) }}">Retour</a>
+</div>
+
+<div class="row">
+  <div class="col-lg-6">
+    <div class="card shadow-sm">
+      <div class="card-body">
+        {% if has_files %}
+          <div class="alert alert-warning small">
+            Une invitation PDF existe déjà pour cet invité. Si vous changez le nom,
+            la civilité ou la table, le PDF devra être régénéré : son lien RSVP et
+            son QR code resteront identiques.
+          </div>
+        {% endif %}
+
+        <form method="post" action="{{ url_for('client.guests_edit_post', guest_id=guest.id) }}">
+          {% include "client/_guest_form_fields.html" %}
+          <button class="btn btn-dark w-100 mt-3">Enregistrer</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
